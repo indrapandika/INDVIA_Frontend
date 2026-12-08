@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+:root {
+  --background: #050807;
+  --surface: #ffffff;
+  --surface-muted: #f4f7f5;
+  --foreground: #0f172a;
+  --indvia-lime: #a3e635;
+  --indvia-green: #22c55e;
+  --indvia-emerald: #15803d;
+  --indvia-dark: #050807;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-plus-jakarta), system-ui, sans-serif;
+  --font-display: var(--font-space-grotesk), system-ui, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--indvia-dark);
+  color: var(--foreground);
+  font-family: var(--font-plus-jakarta), system-ui, sans-serif;
+}
+
+h1,
+h2,
+h3,
+h4,
+.font-display {
+  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+}
+
+/* Custom subtle scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0a100d;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1f3328;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #22c55e;
+}
