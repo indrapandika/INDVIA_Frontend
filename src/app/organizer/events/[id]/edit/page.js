@@ -8,7 +8,25 @@ import ProtectedRoute from '@/components/ProtectedRoute';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { useEventStore } from '@/store/useEventStore';
-import { ArrowLeft, Save, Upload, X, Plus, Trash2, Music, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft,
+  Save,
+  Upload,
+  X,
+  Plus,
+  Trash2,
+  Music,
+  Sparkles,
+  Lock,
+} from 'lucide-react';
+
+const STATUS_LABELS = {
+  draft: 'Draft',
+  published: 'Published',
+  ongoing: 'Ongoing',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+};
 
 export default function EditEventPage() {
   const { id } = useParams();
@@ -18,9 +36,12 @@ export default function EditEventPage() {
   const invalidateCatalog = useEventStore((s) => s.invalidateCatalog);
 
   const [categories, setCategories] = useState([]);
-  const [existingImages, setExistingImages] = useState([]); // [{ path, url }]
-  const [newImages, setNewImages] = useState([]); // [{ file, preview }]
+  const [existingImages, setExistingImages] = useState([]);
+  const [newImages, setNewImages] = useState([]);
   const [presales, setPresales] = useState([]);
+
+  const [initialStatus, setInitialStatus] = useState('draft');
+  const [soldTickets, setSoldTickets] = useState(0);
 
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -87,15 +108,25 @@ export default function EditEventPage() {
         if (Array.isArray(catData)) setCategories(catData);
 
         const ev = eventRes.data.data || eventRes.data;
+        const normalizedStatus = (ev.status || 'draft').toLowerCase();
+        const bookedCount = Number(
+          ev.registrations_sum_quantity ?? ev.tickets_sold ?? ev.sold_tickets ?? 0
+        );
+
+        setInitialStatus(normalizedStatus);
+        setSoldTickets(bookedCount);
+
         setFormData({
           organizer_id: String(ev.organizer_id || user?.user_id || ''),
           title: ev.title || '',
           description: ev.description || '',
           price: String(ev.price ?? 0),
           category_id: String(ev.category_id || ''),
-          event_datetime: ev.event_datetime ? ev.event_datetime.replace(' ', 'T').slice(0, 16) : '',
+          event_datetime: ev.event_datetime
+            ? ev.event_datetime.replace(' ', 'T').slice(0, 16)
+            : '',
           quota: String(ev.quota || '100'),
-          status: (ev.status || 'draft').toLowerCase(),
+          status: normalizedStatus,
         });
 
         if (Array.isArray(ev.images) && Array.isArray(ev.images_url)) {
@@ -128,6 +159,29 @@ export default function EditEventPage() {
 
     if (id) fetchInitialData();
   }, [id, user, showToast]);
+
+  // Pilihan status linear berdasarkan status awal & jumlah tiket terjual
+  const allowedStatusOptions = useMemo(() => {
+    switch (initialStatus) {
+      case 'draft':
+        return ['draft', 'published'];
+      case 'published':
+        return soldTickets === 0
+          ? ['draft', 'published', 'ongoing', 'cancelled']
+          : ['published', 'ongoing', 'cancelled'];
+      case 'ongoing':
+        return ['ongoing', 'completed'];
+      case 'completed':
+        return ['completed'];
+      case 'cancelled':
+        return ['cancelled'];
+      default:
+        return [initialStatus];
+    }
+  }, [initialStatus, soldTickets]);
+
+  const isFinalStatus = initialStatus === 'completed' || initialStatus === 'cancelled';
+  const isLockedByTickets = soldTickets > 0;
 
   const isMusicSelected = useMemo(() => {
     const selected = categories.find(
@@ -203,6 +257,8 @@ export default function EditEventPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isFinalStatus) return;
+
     setError('');
     setIsSubmitting(true);
 
@@ -238,7 +294,7 @@ export default function EditEventPage() {
         payload.append('presales', JSON.stringify(formattedPresales));
       }
 
-     await api.post(`/events/${id}`, payload, {
+      await api.post(`/events/${id}`, payload, {
         headers: { 'Content-Type': undefined },
       });
 
@@ -258,7 +314,7 @@ export default function EditEventPage() {
   };
 
   const inputCls =
-    'w-full px-4 py-2.5 bg-[#F4F7F5] border border-slate-200 rounded-2xl text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:bg-white focus:border-[#22C55E] focus:ring-2 focus:ring-[#22C55E]/20 transition-all';
+    'w-full px-4 py-2.5 bg-[#F4F7F5] border border-slate-200 rounded-2xl text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:bg-white focus:border-[#22C55E] focus:ring-2 focus:ring-[#22C55E]/20 disabled:opacity-60 disabled:cursor-not-allowed transition-all';
 
   return (
     <ProtectedRoute allowedRoles={['organizer', 'admin']}>
@@ -283,6 +339,26 @@ export default function EditEventPage() {
           <p className="text-slate-500 text-sm mb-6">
             Perbarui detail acara, galeri poster A4, harga, deskripsi, dan sesi presale.
           </p>
+
+          {isFinalStatus && (
+            <div className="mb-5 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-sm flex items-start gap-2.5">
+              <Lock className="w-4 h-4 mt-0.5 shrink-0 text-amber-600" />
+              <span>
+                Acara ini sudah berstatus <strong>{STATUS_LABELS[initialStatus]}</strong> (final) dan
+                tidak dapat diubah lagi demi menjaga integritas laporan serta arsip tiket.
+              </span>
+            </div>
+          )}
+
+          {!isFinalStatus && isLockedByTickets && (
+            <div className="mb-5 p-4 rounded-2xl bg-sky-50 border border-sky-200 text-sky-900 text-xs flex items-start gap-2.5">
+              <Lock className="w-4 h-4 mt-0.5 shrink-0 text-sky-600" />
+              <span>
+                Sudah terdapat <strong>{soldTickets} tiket</strong> yang dipesan/terjual. Kategori,
+                jadwal pelaksanaan, dan status kembali ke Draft otomatis dikunci.
+              </span>
+            </div>
+          )}
 
           {error && (
             <div className="mb-5 p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-sm">
@@ -319,14 +395,16 @@ export default function EditEventPage() {
                             Cover Utama
                           </span>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => removeExistingImage(idx)}
-                          className="absolute top-2 right-2 p-1.5 rounded-full bg-black/70 hover:bg-red-600 text-white transition-colors cursor-pointer"
-                          title="Hapus gambar"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
+                        {!isFinalStatus && (
+                          <button
+                            type="button"
+                            onClick={() => removeExistingImage(idx)}
+                            className="absolute top-2 right-2 p-1.5 rounded-full bg-black/70 hover:bg-red-600 text-white transition-colors cursor-pointer"
+                            title="Hapus gambar"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     ))}
 
@@ -355,7 +433,7 @@ export default function EditEventPage() {
                   </div>
                 )}
 
-                {totalImages < 6 && (
+                {!isFinalStatus && totalImages < 6 && (
                   <label className="flex flex-col items-center justify-center w-full h-28 border-2 border-dashed border-slate-300 hover:border-[#16A34A] rounded-2xl bg-[#F4F7F5] hover:bg-emerald-50/40 cursor-pointer transition-colors">
                     <Upload className="w-6 h-6 text-[#16A34A] mb-1" />
                     <span className="text-sm text-slate-700 font-semibold">
@@ -381,6 +459,7 @@ export default function EditEventPage() {
                   name="title"
                   maxLength={100}
                   required
+                  disabled={isFinalStatus}
                   value={formData.title}
                   onChange={handleChange}
                   className={inputCls}
@@ -392,20 +471,23 @@ export default function EditEventPage() {
                   <label className="block text-sm font-semibold text-slate-700">
                     Deskripsi Acara
                   </label>
-                  <button
-                    type="button"
-                    onClick={handleGenerateDescription}
-                    disabled={generatingAi}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#050807] hover:bg-[#15803D] text-[#A3E635] hover:text-white text-[11px] font-semibold disabled:opacity-50 transition-colors cursor-pointer"
-                  >
-                    <Sparkles className="w-3 h-3" />
-                    <span>{generatingAi ? 'Menulis...' : 'Buat dengan AI'}</span>
-                  </button>
+                  {!isFinalStatus && (
+                    <button
+                      type="button"
+                      onClick={handleGenerateDescription}
+                      disabled={generatingAi}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#050807] hover:bg-[#15803D] text-[#A3E635] hover:text-white text-[11px] font-semibold disabled:opacity-50 transition-colors cursor-pointer"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>{generatingAi ? 'Menulis...' : 'Buat dengan AI'}</span>
+                    </button>
+                  )}
                 </div>
                 <textarea
                   name="description"
                   rows={4}
                   required
+                  disabled={isFinalStatus}
                   value={formData.description}
                   onChange={handleChange}
                   className={inputCls}
@@ -420,6 +502,7 @@ export default function EditEventPage() {
                   <select
                     name="category_id"
                     required
+                    disabled={isFinalStatus || isLockedByTickets}
                     value={formData.category_id}
                     onChange={handleChange}
                     className={inputCls}
@@ -441,6 +524,7 @@ export default function EditEventPage() {
                     name="price"
                     min="0"
                     required
+                    disabled={isFinalStatus}
                     value={formData.price}
                     onChange={handleChange}
                     className={inputCls}
@@ -454,8 +538,9 @@ export default function EditEventPage() {
                   <input
                     type="number"
                     name="quota"
-                    min="1"
+                    min={Math.max(1, soldTickets)}
                     required
+                    disabled={isFinalStatus}
                     value={formData.quota}
                     onChange={handleChange}
                     className={inputCls}
@@ -472,6 +557,7 @@ export default function EditEventPage() {
                     type="datetime-local"
                     name="event_datetime"
                     required
+                    disabled={isFinalStatus || isLockedByTickets}
                     value={formData.event_datetime}
                     onChange={handleChange}
                     className={inputCls}
@@ -484,15 +570,16 @@ export default function EditEventPage() {
                   </label>
                   <select
                     name="status"
+                    disabled={isFinalStatus}
                     value={formData.status}
                     onChange={handleChange}
                     className={inputCls}
                   >
-                    <option value="draft">Draft</option>
-                    <option value="published">Published</option>
-                    <option value="ongoing">Ongoing</option>
-                    <option value="completed">Completed</option>
-                    <option value="cancelled">Cancelled</option>
+                    {allowedStatusOptions.map((statusKey) => (
+                      <option key={statusKey} value={statusKey}>
+                        {STATUS_LABELS[statusKey] || statusKey}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -510,14 +597,16 @@ export default function EditEventPage() {
                         Saat waktu Presale 1 berakhir, harga &amp; label otomatis pindah ke Presale 2.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={addPresaleTier}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold rounded-full shrink-0 transition-colors cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Tambah Presale</span>
-                    </button>
+                    {!isFinalStatus && (
+                      <button
+                        type="button"
+                        onClick={addPresaleTier}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold rounded-full shrink-0 transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Tambah Presale</span>
+                      </button>
+                    )}
                   </div>
 
                   {presales.length === 0 ? (
@@ -533,14 +622,16 @@ export default function EditEventPage() {
                             <span className="text-xs font-bold text-[#15803D] uppercase">
                               Sesi #{idx + 1}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => removePresaleTier(idx)}
-                              className="text-xs font-semibold text-red-600 hover:text-red-700 inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Hapus</span>
-                            </button>
+                            {!isFinalStatus && (
+                              <button
+                                type="button"
+                                onClick={() => removePresaleTier(idx)}
+                                className="text-xs font-semibold text-red-600 hover:text-red-700 inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Hapus</span>
+                              </button>
+                            )}
                           </div>
 
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -551,9 +642,10 @@ export default function EditEventPage() {
                               <input
                                 type="text"
                                 required
+                                disabled={isFinalStatus}
                                 value={tier.name}
                                 onChange={(e) => updatePresaleTier(idx, 'name', e.target.value)}
-                                className="w-full px-3 py-2 bg-[#F4F7F5] border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-[#22C55E]"
+                                className="w-full px-3 py-2 bg-[#F4F7F5] border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-[#22C55E] disabled:opacity-60"
                               />
                             </div>
                             <div>
@@ -564,9 +656,10 @@ export default function EditEventPage() {
                                 type="number"
                                 min="0"
                                 required
+                                disabled={isFinalStatus}
                                 value={tier.price}
                                 onChange={(e) => updatePresaleTier(idx, 'price', e.target.value)}
-                                className="w-full px-3 py-2 bg-[#F4F7F5] border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-[#22C55E]"
+                                className="w-full px-3 py-2 bg-[#F4F7F5] border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-[#22C55E] disabled:opacity-60"
                               />
                             </div>
                             <div>
@@ -576,9 +669,10 @@ export default function EditEventPage() {
                               <input
                                 type="number"
                                 min="1"
+                                disabled={isFinalStatus}
                                 value={tier.quota}
                                 onChange={(e) => updatePresaleTier(idx, 'quota', e.target.value)}
-                                className="w-full px-3 py-2 bg-[#F4F7F5] border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-[#22C55E]"
+                                className="w-full px-3 py-2 bg-[#F4F7F5] border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-[#22C55E] disabled:opacity-60"
                               />
                             </div>
                           </div>
@@ -591,9 +685,10 @@ export default function EditEventPage() {
                               <input
                                 type="datetime-local"
                                 required
+                                disabled={isFinalStatus}
                                 value={tier.starts_at}
                                 onChange={(e) => updatePresaleTier(idx, 'starts_at', e.target.value)}
-                                className="w-full px-3 py-2 bg-[#F4F7F5] border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-[#22C55E]"
+                                className="w-full px-3 py-2 bg-[#F4F7F5] border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-[#22C55E] disabled:opacity-60"
                               />
                             </div>
                             <div>
@@ -603,9 +698,10 @@ export default function EditEventPage() {
                               <input
                                 type="datetime-local"
                                 required
+                                disabled={isFinalStatus}
                                 value={tier.ends_at}
                                 onChange={(e) => updatePresaleTier(idx, 'ends_at', e.target.value)}
-                                className="w-full px-3 py-2 bg-[#F4F7F5] border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-[#22C55E]"
+                                className="w-full px-3 py-2 bg-[#F4F7F5] border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-[#22C55E] disabled:opacity-60"
                               />
                             </div>
                           </div>
@@ -616,14 +712,16 @@ export default function EditEventPage() {
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full py-3.5 mt-2 bg-gradient-to-r from-[#65A30D] via-[#16A34A] to-[#15803D] hover:brightness-110 disabled:opacity-50 text-white font-semibold text-sm rounded-full shadow-lg shadow-[#16A34A]/25 flex items-center justify-center gap-2 transition-all cursor-pointer"
-              >
-                <Save className="w-4 h-4" />
-                <span>{isSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
-              </button>
+              {!isFinalStatus && (
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="w-full py-3.5 mt-2 bg-gradient-to-r from-[#65A30D] via-[#16A34A] to-[#15803D] hover:brightness-110 disabled:opacity-50 text-white font-semibold text-sm rounded-full shadow-lg shadow-[#16A34A]/25 flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{isSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
+                </button>
+              )}
             </form>
           )}
         </div>

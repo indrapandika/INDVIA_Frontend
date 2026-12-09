@@ -1,225 +1,265 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
+import Link from 'next/link';
 import api from '@/api/axios';
 import ProtectedRoute from '@/components/ProtectedRoute';
-import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
-import { BarChart3, Users, CheckCircle2, UserCheck, UserX, Percent } from 'lucide-react';
+import { exportToCsv } from '@/utils/exportCsv';
+import {
+  Download,
+  BarChart3,
+  Ticket,
+  Receipt,
+  Wallet,
+  Calendar,
+  Users,
+} from 'lucide-react';
+
+const STATUS_BADGES = {
+  published: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  ongoing: 'bg-sky-50 text-sky-700 border-sky-200',
+  completed: 'bg-slate-100 text-slate-700 border-slate-300',
+  cancelled: 'bg-red-50 text-red-700 border-red-200',
+};
 
 export default function OrganizerReportsPage() {
-  const { user, role } = useAuth();
   const { showToast } = useToast();
-
   const [events, setEvents] = useState([]);
-  const [registrations, setRegistrations] = useState([]);
-  const [attendances, setAttendances] = useState([]);
-  const [selectedEventId, setSelectedEventId] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const fetchReportData = async () => {
+    const fetchReports = async () => {
       try {
-        const [eventsRes, regsRes, attRes] = await Promise.all([
-          api.get('/events'),
-          api.get('/registrations'),
-          api.get('/attendances'),
-        ]);
-
-        const allEvents = Array.isArray(eventsRes.data)
-          ? eventsRes.data
-          : eventsRes.data.data || [];
-        const allRegs = Array.isArray(regsRes.data)
-          ? regsRes.data
-          : regsRes.data.data || [];
-        const allAtts = Array.isArray(attRes.data)
-          ? attRes.data
-          : attRes.data.data || [];
-
-        const scopedEvents =
-          role === 'organizer' && user?.user_id
-            ? allEvents.filter((ev) => Number(ev.organizer_id) === Number(user.user_id))
-            : allEvents;
-
-        setEvents(scopedEvents);
-        setRegistrations(allRegs);
-        setAttendances(allAtts);
-
-        if (scopedEvents.length > 0) {
-          setSelectedEventId(String(scopedEvents[0].event_id));
-        }
+        const res = await api.get('/organizer/reports');
+        const data = res.data?.data || res.data || [];
+        setEvents(Array.isArray(data) ? data : []);
       } catch (err) {
-        showToast('Gagal memuat data laporan dari server.', 'error');
+        showToast(err.response?.data?.message || 'Gagal memuat data laporan.', 'error');
       } finally {
         setLoading(false);
       }
     };
 
-    if (user) fetchReportData();
-  }, [user, role, showToast]);
+    fetchReports();
+  }, [showToast]);
 
-  const report = useMemo(() => {
-    if (!selectedEventId) {
-      return {
-        total_registrations: 0,
-        approved: 0,
-        attended: 0,
-        absent: 0,
-        attendance_rate: 0,
-      };
+  const filteredEvents = useMemo(() => {
+    if (statusFilter === 'all') return events;
+    return events.filter((ev) => (ev.status || '').toLowerCase() === statusFilter);
+  }, [events, statusFilter]);
+
+  const totals = useMemo(() => {
+    return filteredEvents.reduce(
+      (acc, ev) => {
+        acc.transactions += Number(ev.registrations_count || 0);
+        acc.tickets += Number(ev.registrations_sum_quantity || 0);
+        acc.revenue += Number(ev.total_revenue || 0);
+        return acc;
+      },
+      { transactions: 0, tickets: 0, revenue: 0 }
+    );
+  }, [filteredEvents]);
+
+  const formatRupiah = (amount) =>
+    new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      maximumFractionDigits: 0,
+    }).format(Number(amount || 0));
+
+  const handleExportCsv = () => {
+    if (filteredEvents.length === 0) {
+      showToast('Tidak ada data laporan untuk diekspor.', 'error');
+      return;
     }
 
-    const eventIdNum = Number(selectedEventId);
-    const eventRegs = registrations.filter((r) => Number(r.event_id) === eventIdNum);
-    const approved = eventRegs.filter((r) =>
-      ['approved', 'paid'].includes((r.status || '').toLowerCase())
-    ).length;
+    const headers = [
+      'Judul Acara',
+      'Kategori',
+      'Tanggal & Waktu',
+      'Status',
+      'Kuota',
+      'Jumlah Transaksi (Akun)',
+      'Total Tiket Terjual',
+      'Total Pendapatan (Rp)',
+    ];
 
-    const eventAtts = attendances.filter(
-      (a) => Number(a.ticket?.registration?.event_id) === eventIdNum
+    const rows = filteredEvents.map((ev) => [
+      ev.title,
+      ev.category?.category_name || '-',
+      ev.event_datetime,
+      (ev.status || '').toUpperCase(),
+      ev.quota,
+      ev.registrations_count || 0,
+      ev.registrations_sum_quantity || 0,
+      ev.total_revenue || 0,
+    ]);
+
+    exportToCsv(
+      `laporan-acara-indvia-${new Date().toISOString().slice(0, 10)}.csv`,
+      headers,
+      rows
     );
-    const attended = eventAtts.length;
-    const absent = Math.max(0, approved - attended);
-    const attendance_rate =
-      approved > 0 ? Number(((attended / approved) * 100).toFixed(1)) : 0;
-
-    return {
-      total_registrations: eventRegs.length,
-      approved,
-      attended,
-      absent,
-      attendance_rate,
-    };
-  }, [selectedEventId, registrations, attendances]);
-
-  const statCards = [
-    {
-      label: 'Total Pendaftar',
-      value: report.total_registrations,
-      icon: Users,
-      color: 'text-[#15803D] bg-emerald-50 border-emerald-200',
-    },
-    {
-      label: 'Disetujui / Lunas',
-      value: report.approved,
-      icon: CheckCircle2,
-      color: 'text-[#3F6212] bg-lime-100 border-lime-200',
-    },
-    {
-      label: 'Peserta Hadir',
-      value: report.attended,
-      icon: UserCheck,
-      color: 'text-sky-700 bg-sky-50 border-sky-200',
-    },
-    {
-      label: 'Belum / Tidak Hadir',
-      value: report.absent,
-      icon: UserX,
-      color: 'text-amber-700 bg-amber-50 border-amber-200',
-    },
-  ];
+    showToast('Laporan CSV berhasil diunduh!', 'success');
+  };
 
   return (
     <ProtectedRoute allowedRoles={['organizer', 'admin']}>
-      <div className="max-w-5xl mx-auto space-y-8">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-slate-100">
-          <div className="flex items-start gap-3.5">
-            <div className="p-3 rounded-2xl bg-[#050807] text-[#A3E635] shadow-md shrink-0">
-              <BarChart3 className="w-6 h-6" />
-            </div>
+      <div className="max-w-6xl mx-auto space-y-6">
+        <div className="bg-white border border-slate-200/90 rounded-[32px] p-6 sm:p-8 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
             <div>
-              <span className="inline-block px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-emerald-50 text-[#15803D] border border-emerald-200 mb-2">
-                Analitik Kehadiran
+              <span className="inline-block px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider rounded-full bg-emerald-50 text-[#15803D] border border-emerald-200 mb-2">
+                Laporan Penjualan
               </span>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-                Laporan &amp; Statistik Acara
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
+                Laporan &amp; Rekapitulasi Acara
               </h1>
-              <p className="text-slate-500 text-sm mt-0.5">
-                Evaluasi jumlah pendaftar dan tingkat kehadiran peserta secara real-time.
+              <p className="text-slate-500 text-sm mt-1">
+                Mencakup seluruh acara aktif, selesai (Completed), maupun dibatalkan (Cancelled).
               </p>
             </div>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold shadow-md shadow-[#16A34A]/20 transition-all cursor-pointer shrink-0"
+            >
+              <Download className="w-4 h-4" />
+              <span>Ekspor CSV</span>
+            </button>
           </div>
 
-          {events.length > 0 && (
-            <select
-              value={selectedEventId}
-              onChange={(e) => setSelectedEventId(e.target.value)}
-              className="px-4 py-2.5 bg-[#F4F7F5] border border-slate-200 rounded-full text-sm font-semibold text-slate-800 focus:outline-none focus:bg-white focus:border-[#22C55E] cursor-pointer"
-            >
-              {events.map((ev) => (
-                <option key={ev.event_id} value={ev.event_id}>
-                  {ev.title}
-                </option>
-              ))}
-            </select>
+          {/* Kartu Ringkasan Metrik */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            <div className="p-4 rounded-2xl bg-[#F4F7F5] border border-slate-200/80">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 mb-1">
+                <BarChart3 className="w-4 h-4 text-[#16A34A]" />
+                <span>Total Acara</span>
+              </div>
+              <p className="text-2xl font-bold text-slate-900">{filteredEvents.length}</p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#F4F7F5] border border-slate-200/80">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 mb-1">
+                <Receipt className="w-4 h-4 text-sky-600" />
+                <span>Jumlah Transaksi</span>
+              </div>
+              <p className="text-2xl font-bold text-slate-900">{totals.transactions}</p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#F4F7F5] border border-slate-200/80">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 mb-1">
+                <Ticket className="w-4 h-4 text-amber-600" />
+                <span>Total Tiket Terjual</span>
+              </div>
+              <p className="text-2xl font-bold text-slate-900">{totals.tickets}</p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#15803D] mb-1">
+                <Wallet className="w-4 h-4 text-[#15803D]" />
+                <span>Total Pendapatan Lunas</span>
+              </div>
+              <p className="text-xl font-bold text-[#14532D]">{formatRupiah(totals.revenue)}</p>
+            </div>
+          </div>
+
+          {/* Filter Status */}
+          <div className="flex flex-wrap items-center gap-2 mb-5">
+            {['all', 'published', 'ongoing', 'completed', 'cancelled'].map((status) => (
+              <button
+                key={status}
+                type="button"
+                onClick={() => setStatusFilter(status)}
+                className={`px-4 py-1.5 rounded-full text-xs font-semibold capitalize border transition-colors cursor-pointer ${
+                  statusFilter === status
+                    ? 'bg-[#050807] text-[#A3E635] border-[#050807]'
+                    : 'bg-[#F4F7F5] text-slate-600 border-slate-200 hover:bg-slate-200/70'
+                }`}
+              >
+                {status === 'all' ? 'Semua Status' : status}
+              </button>
+            ))}
+          </div>
+
+          {/* Tabel Laporan */}
+          {loading ? (
+            <div className="py-12 text-center text-slate-500 animate-pulse text-sm">
+              Memuat data laporan...
+            </div>
+          ) : filteredEvents.length === 0 ? (
+            <div className="py-12 text-center text-slate-500 text-sm bg-[#F4F7F5] rounded-2xl">
+              Belum ada data acara pada filter status ini.
+            </div>
+          ) : (
+            <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-[#F4F7F5] border-b border-slate-200 text-xs font-bold uppercase text-slate-600">
+                    <th className="py-3.5 px-4">Acara</th>
+                    <th className="py-3.5 px-4">Status</th>
+                    <th className="py-3.5 px-4 text-right">Kuota</th>
+                    <th className="py-3.5 px-4 text-right">Transaksi</th>
+                    <th className="py-3.5 px-4 text-right">Tiket Terjual</th>
+                    <th className="py-3.5 px-4 text-right">Pendapatan</th>
+                    <th className="py-3.5 px-4 text-center">Detail</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredEvents.map((ev) => {
+                    const st = (ev.status || '').toLowerCase();
+                    return (
+                      <tr key={ev.event_id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-3.5 px-4">
+                          <p className="font-semibold text-slate-900">{ev.title}</p>
+                          <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
+                            <span>{ev.category?.category_name || 'Umum'}</span>
+                            <span>•</span>
+                            <Calendar className="w-3 h-3 inline" />
+                            <span>{ev.event_datetime}</span>
+                          </p>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span
+                            className={`inline-block px-2.5 py-0.5 text-[11px] font-bold uppercase rounded-full border ${
+                              STATUS_BADGES[st] || 'bg-slate-100 text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            {st}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-medium text-slate-700">
+                          {ev.quota}
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-medium text-slate-700">
+                          {ev.registrations_count || 0} akun
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-bold text-slate-900">
+                          {ev.registrations_sum_quantity || 0} tiket
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-semibold text-[#15803D]">
+                          {formatRupiah(ev.total_revenue)}
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          <Link
+                            href={`/organizer/events/${ev.event_id}/participants`}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-[#15803D] text-xs font-semibold transition-colors"
+                          >
+                            <Users className="w-3.5 h-3.5" />
+                            <span>Pendaftar</span>
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
-
-        {loading ? (
-          <div className="py-16 text-center text-slate-500 animate-pulse font-medium">
-            Menghitung laporan...
-          </div>
-        ) : events.length === 0 ? (
-          <div className="bg-[#F4F7F5] border border-slate-200/80 rounded-3xl p-12 text-center text-slate-500">
-            Belum ada acara yang dapat ditampilkan laporannya.
-          </div>
-        ) : (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {statCards.map((card) => {
-                const Icon = card.icon;
-                return (
-                  <div
-                    key={card.label}
-                    className="bg-white border border-slate-200/90 rounded-[24px] p-5 flex items-center gap-4 shadow-xs"
-                  >
-                    <div className={`p-3 rounded-2xl border ${card.color}`}>
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-medium text-slate-500">{card.label}</div>
-                      <div className="font-display text-2xl font-bold text-slate-900 mt-0.5">
-                        {card.value}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Kartu Tingkat Kehadiran Obsidian INDVIA */}
-            <div className="relative bg-[#050807] text-white rounded-[28px] p-6 sm:p-8 overflow-hidden shadow-xl">
-              <div className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-[#22C55E]/20 blur-[90px]" />
-
-              <div className="relative z-10">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-2.5 font-display text-lg font-bold text-white">
-                    <span className="w-9 h-9 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/35 flex items-center justify-center text-[#A3E635]">
-                      <Percent className="w-4 h-4" />
-                    </span>
-                    <span>Tingkat Kehadiran Peserta</span>
-                  </div>
-                  <span className="font-display text-3xl font-bold bg-gradient-to-r from-[#A3E635] to-[#22C55E] bg-clip-text text-transparent">
-                    {report.attendance_rate}%
-                  </span>
-                </div>
-
-                <div className="w-full h-3.5 bg-white/10 rounded-full overflow-hidden mb-3">
-                  <div
-                    className="h-full bg-gradient-to-r from-[#A3E635] via-[#22C55E] to-[#16A34A] rounded-full transition-all duration-500"
-                    style={{ width: `${Math.min(100, report.attendance_rate)}%` }}
-                  />
-                </div>
-
-                <p className="text-xs text-slate-400">
-                  <strong className="text-white">{report.attended}</strong> peserta hadir dari{' '}
-                  <strong className="text-white">{report.approved}</strong> peserta yang disetujui.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     </ProtectedRoute>
   );
