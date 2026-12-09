@@ -4,41 +4,69 @@ import { useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 
-const ROLE_ID_MAP = {
+const ROLE_ID_TO_CANONICAL = {
   1: 'admin',
   2: 'organizer',
   3: 'participant',
   4: 'checker',
 };
 
+const ROLE_ALIAS_TO_CANONICAL = {
+  '1': 'admin',
+  admin: 'admin',
+  administrator: 'admin',
+  '2': 'organizer',
+  organizer: 'organizer',
+  penyelenggara: 'organizer',
+  '3': 'participant',
+  participant: 'participant',
+  peserta: 'participant',
+  user: 'participant',
+  '4': 'checker',
+  checker: 'checker',
+};
+
+function normalizeRoleToken(value) {
+  if (value === null || value === undefined) return '';
+  const key = String(value).trim().toLowerCase();
+  return ROLE_ALIAS_TO_CANONICAL[key] || key;
+}
+
 function resolveUserRole(user) {
   if (!user) return '';
 
+  if (user.role_id !== undefined && user.role_id !== null) {
+    const byId = ROLE_ID_TO_CANONICAL[Number(user.role_id)];
+    if (byId) return byId;
+  }
+
   if (typeof user.role?.role_name === 'string' && user.role.role_name.trim() !== '') {
-    return user.role.role_name.trim().toLowerCase();
+    return normalizeRoleToken(user.role.role_name);
   }
 
   if (typeof user.role === 'string' && user.role.trim() !== '') {
-    return user.role.trim().toLowerCase();
-  }
-
-  if (user.role_id !== undefined && user.role_id !== null) {
-    return ROLE_ID_MAP[Number(user.role_id)] || '';
+    return normalizeRoleToken(user.role);
   }
 
   return '';
 }
 
-export default function ProtectedRoute({ children, allowedRoles = [] }) {
+export default function ProtectedRoute({
+  children,
+  allowedRoles,
+  allowedRoleIds,
+  roles,
+}) {
   const router = useRouter();
   const auth = useAuth();
   const user = auth?.user ?? null;
   const isLoading = Boolean(auth?.loading ?? auth?.isLoading ?? false);
 
   const normalizedAllowedRoles = useMemo(() => {
-    if (!Array.isArray(allowedRoles)) return [];
-    return allowedRoles.map((role) => String(role).trim().toLowerCase());
-  }, [allowedRoles]);
+    const rawList = allowedRoles ?? allowedRoleIds ?? roles ?? [];
+    if (!Array.isArray(rawList)) return [];
+    return rawList.map(normalizeRoleToken).filter(Boolean);
+  }, [allowedRoles, allowedRoleIds, roles]);
 
   const userRole = useMemo(() => resolveUserRole(user), [user]);
 
