@@ -238,8 +238,8 @@ export default function EditEventPage() {
         payload.append('presales', JSON.stringify(formattedPresales));
       }
 
-      await api.post(`/events/${id}`, payload, {
-        headers: { 'Content-Type': 'multipart/form-data' },
+     await api.post(`/events/${id}`, payload, {
+        headers: { 'Content-Type': undefined },
       });
 
       invalidateCatalog();

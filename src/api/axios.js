@@ -1,7 +1,7 @@
 import axios from "axios";
 
-const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || "https://indvia-laravel-api.dockhosting.cloud/api",
+const api = axios.create({  baseURL: process.env.NEXT_PUBLIC_API_URL || "https://indvia-laravel-api.dockhosting.cloud/api",
+
   headers: {
     "Content-Type": "application/json",
     Accept: "application/json",

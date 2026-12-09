@@ -65,14 +65,14 @@ export function AuthProvider({ children }) {
     checkAuth();
   }, []);
 
-  // const login = async (email, password, captchaToken) => {
-  const login = async (email, password) => {
+  const login = async (email, password, captchaToken) => {
+  // const login = async (email, password) => {
     // 1. Kirim kredensial ke POST /api/login untuk mendapatkan token
     // const res = await api.post('/login', { email, password });
     const res = await api.post("/login", {
       email,
       password,
-      // captcha_token: captchaToken,
+      captcha_token: captchaToken,
     });
     const token = res.data.token || res.data.access_token || res.data.data?.token;
 

@@ -7,6 +7,7 @@ import { useToast } from '@/context/ToastContext';
 import { Mail, Lock, Eye, EyeOff, ArrowRight, Ticket, ShieldCheck } from 'lucide-react';
 import ReCAPTCHA from 'react-google-recaptcha';
 
+
 export default function LoginPage() {
   const { login } = useAuth();
   const { showToast } = useToast();
@@ -16,31 +17,30 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // const recaptchaRef = useRef(null);
-  // const [captchaToken, setCaptchaToken] = useState('');
+  const recaptchaRef = useRef(null);
+  const [captchaToken, setCaptchaToken] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
-    // if (!captchaToken) {
-    //   const msg = 'Silakan centang verifikasi CAPTCHA terlebih dahulu.';
-    //   setError(msg);
-    //   showToast(msg, 'error');
-    //   return;
-    // }
+    if (!captchaToken) {
+      const msg = 'Silakan centang verifikasi CAPTCHA terlebih dahulu.';
+      setError(msg);
+      showToast(msg, 'error');
+      return;
+    }
 
     setIsSubmitting(true);
 
     try {
-      // await login(email, password, captchaToken);
-      await login(email, password);
+      await login(email, password, captchaToken);
       showToast('Selamat datang kembali! Login berhasil.', 'success');
     } catch (err) {
       console.error('Detail Login Error:', err);
 
-      // recaptchaRef.current?.reset();
-      // setCaptchaToken('');
+      recaptchaRef.current?.reset();
+      setCaptchaToken('');
 
       const errors = err.response?.data?.errors;
       const msg = errors
@@ -129,13 +129,13 @@ export default function LoginPage() {
             </button>
 
             <div className="flex justify-center py-1">
-              {/* <ReCAPTCHA
+              <ReCAPTCHA
                 ref={recaptchaRef}
                 sitekey={process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY}
                 theme="light"
                 onChange={(token) => setCaptchaToken(token || '')}
                 onExpired={() => setCaptchaToken('')}
-              /> */}
+              />
             </div>
           </form>
 

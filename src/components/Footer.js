@@ -117,7 +117,7 @@ export default function Footer() {
               </div>
               <div className="flex items-center gap-2 text-sm font-semibold text-white">
                 <Phone className="w-3.5 h-3.5 text-[#22C55E] shrink-0" />
-                <span>+(62) 812-3456-7890</span>
+                <span>+(62) 887 3144 959</span>
               </div>
               <div className="flex items-center gap-2">
                 <MapPin className="w-3.5 h-3.5 text-[#22C55E] shrink-0" />
