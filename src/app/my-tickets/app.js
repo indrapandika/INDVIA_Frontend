@@ -129,7 +129,7 @@ export default function MyTicketsPage() {
     }).format(Number(amount || 0));
 
   return (
-    <ProtectedRoute allowedRoles={['user', 'organizer', 'admin']}>
+    <ProtectedRoute allowedRoles={['participant', 'organizer', 'admin', 'user']}>
       <div className="max-w-4xl mx-auto space-y-6">
         <div className="bg-white border border-slate-200/90 rounded-[32px] p-6 sm:p-8 shadow-sm">
           <span className="inline-block px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider rounded-full bg-emerald-50 text-[#15803D] border border-emerald-200 mb-2">

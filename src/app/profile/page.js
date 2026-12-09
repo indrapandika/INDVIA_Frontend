@@ -92,7 +92,7 @@ export default function ProfilePage() {
     'w-full px-4 py-2.5 bg-[#F4F7F5] border border-slate-200 rounded-2xl text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:bg-white focus:border-[#22C55E] focus:ring-2 focus:ring-[#22C55E]/20 transition-all';
 
   return (
-    <ProtectedRoute allowedRoles={['user', 'organizer', 'admin']}>
+    <ProtectedRoute allowedRoles={['user', 'organizer', 'admin', 'participant', 'checker']}>
       <div className="max-w-2xl mx-auto space-y-6">
         {/* Form 1: Informasi Akun & Email */}
         <div className="bg-white border border-slate-200/90 rounded-[32px] p-6 sm:p-8 shadow-sm">
